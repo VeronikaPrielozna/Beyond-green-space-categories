@@ -36,4 +36,4 @@ This research was supported by the Technology Agency of the Czech Republic (TA C
 When using the data or analytical scripts, please cite the associated manuscript.
 
 - **Manuscript DOI:** To be added.
-- **Dataset DOI:** To be added.
+- **[Dataset DOI](https://doi.org/10.6084/m9.figshare.35173009)**
