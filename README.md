@@ -11,7 +11,7 @@ The primary analyses include 35 sites, with Vítkovice Steel excluded following 
 
 ## Repository contents
 
-The repository contains 11 R scripts covering the primary statistical analyses, supplementary analyses and generation of manuscript figures.
+The repository contains 13 R scripts covering the primary statistical analyses, supplementary analyses and generation of manuscript figures.
 
 | Script | Description |
 |---|---|
@@ -26,6 +26,8 @@ The repository contains 11 R scripts covering the primary statistical analyses, 
 | `07_plant_abundance_sensitivity.R` | Sensitivity to the representation of vascular plant data |
 | `08_S4_Vitkovice_reanalysis.R` | Sensitivity to the inclusion of Vítkovice Steel and industrial context |
 | `09_FAMD_scree_plot.R` | FAMD scree plot and explained inertia |
+| `10_study_area_maps.R` | Generation of maps showing the geographical distribution of study cities and sampling sites |
+| `11_site_photographs.R` | Assembly of representative field photographs into a multi-panel manuscript figure |
 
 ## Funding
 
