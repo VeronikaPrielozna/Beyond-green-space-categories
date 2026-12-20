@@ -2,8 +2,8 @@
 # MAGDES | Study area and sampling sites
 # Figure for the manuscript: Czech Republic + six city panels
 # ==============================================================
-# Data: environmental.data(4).xlsx, sheet "Analýza P1"
-# Site_type: 0 = informal green space; 1 = reference park.
+# Data: Beyond_green_space_categories_data.xlsx, sheet "enviro_data"
+# Site_type: 0 = overlooked green space; 1 = managed park.
 # All 36 surveyed sites are shown, including Vítkovice Steel.
 # This script makes maps, not new ecological/statistical analyses.
 #
@@ -13,8 +13,8 @@
 
 # ---- 1. Settings ------------------------------------------------
 
-input_file <- "environmental.data(4).xlsx"
-sheet_name <- "Analýza P1"
+input_file <- "Beyond_green_space_categories_data.xlsx"
+sheet_name <- "enviro_data"
 use_osm <- TRUE          # FALSE = maps without street background
 require_all_osm <- TRUE  # TRUE: do not export incomplete road backgrounds
 overpass_urls <- c(
@@ -22,7 +22,7 @@ overpass_urls <- c(
   "https://overpass-api.de/api/interpreter"
 )
 osm_wait_seconds <- 6    # Pause before each new download
-show_site_names <- FALSE # TRUE = label individual site names
+show_site_ids <- TRUE
 
 # If the workbook is not in the current working directory, select it.
 if (!file.exists(input_file)) {
@@ -41,20 +41,11 @@ required <- c(
   "readxl", "sf", "ggplot2", "dplyr", "patchwork",
   "rnaturalearth", "rnaturalearthdata", "ggrepel", "ggspatial"
 )
+if (use_osm) required <- c(required, "httr2", "jsonlite")
 missing_packages <- setdiff(required, rownames(installed.packages()))
 if (length(missing_packages)) {
   install.packages(missing_packages, repos = "https://cloud.r-project.org")
 }
-if (use_osm && !requireNamespace("osmdata", quietly = TRUE)) {
-  try(install.packages("osmdata", repos = "https://cloud.r-project.org"),
-      silent = TRUE)
-}
-if (use_osm && !requireNamespace("osmdata", quietly = TRUE)) {
-  if (require_all_osm) stop("Package osmdata is unavailable. Install it or set use_osm <- FALSE.")
-  warning("osmdata is unavailable. Drawing the city panels without roads.")
-  use_osm <- FALSE
-}
-
 library(sf)
 library(ggplot2)
 library(dplyr)
@@ -68,7 +59,7 @@ if (!sheet_name %in% sheets) {
        paste(sheets, collapse = ", "))
 }
 raw <- readxl::read_excel(input_file, sheet = sheet_name)
-needed <- c("City", "Site_name", "Latitude", "Longitude", "Site_type")
+needed <- c("City", "Site_ID", "Site_name", "Latitude", "Longitude", "Site_type")
 if (!all(needed %in% names(raw))) {
   stop("Missing columns: ", paste(setdiff(needed, names(raw)), collapse = ", "))
 }
@@ -83,6 +74,7 @@ sites <- raw |>
   filter(!is.na(City), !is.na(Site_name)) |>
   mutate(
     City = trimws(gsub("_", " ", as.character(City), fixed = TRUE)),
+    Site_ID = trimws(as.character(Site_ID)),
     Site_name = trimws(gsub("_", " ", as.character(Site_name), fixed = TRUE)),
     Latitude = to_number(Latitude),
     Longitude = to_number(Longitude),
@@ -97,7 +89,7 @@ if (any(sites$Longitude < 12 | sites$Longitude > 19 |
   stop("Coordinates outside the expected Czech Republic range. Check Excel.")
 }
 if (!all(sites$Site_type %in% c("0", "1"))) {
-  stop("Unexpected Site_type values. Expected 0 = IGS and 1 = reference park.")
+  stop("Unexpected Site_type values. Expected 0 = overlooked green space and 1 = managed park.")
 }
 if (anyDuplicated(sites[c("City", "Site_name")])) {
   stop("Duplicate city/site identifiers found.")
@@ -116,10 +108,33 @@ if (nrow(sites) != 36L ||
 design_check <- table(factor(sites$City, levels = city_order),
                       factor(sites$Site_type, levels = c("0", "1")))
 if (any(design_check[, "0"] != 5L) || any(design_check[, "1"] != 1L)) {
-  stop("Expected five IGS and one reference park per city.")
+  stop("Expected five overlooked green spaces and one managed park per city.")
 }
 
-site_levels <- c("Overlooked greenery", "Managed park")
+# Site_ID is supplied by enviro_data. Never derive labels from row order.
+if (anyNA(sites$Site_ID) || any(!nzchar(sites$Site_ID))) {
+  stop("Every site in enviro_data must have a non-empty Site_ID.")
+}
+if (anyDuplicated(sites$Site_ID)) {
+  stop("Duplicate Site_ID: ", paste(unique(sites$Site_ID[duplicated(sites$Site_ID)]), collapse = ", "))
+}
+prefixes <- c("Brno" = "B", "Ostrava" = "O", "Žďár nad Sázavou" = "Ž",
+              "České Budějovice" = "ČB", "Plzeň" = "P", "Hodonín" = "H")
+for (city in city_order) {
+  expected <- paste0(prefixes[[city]], 1:6)
+  actual <- sites$Site_ID[sites$City == city]
+  if (!setequal(actual, expected)) {
+    stop("Check Site_ID for ", city, ". Expected: ", paste(expected, collapse = ", "),
+         ". Found: ", paste(actual, collapse = ", "))
+  }
+}
+bad_park <- endsWith(sites$Site_ID, "6") != (sites$Site_type == "1")
+if (any(bad_park)) {
+  stop("Only managed parks must have ID number 6. Check: ",
+       paste(sites$Site_ID[bad_park], collapse = ", "))
+}
+
+site_levels <- c("Overlooked green space", "Managed park")
 sites <- sites |>
   mutate(
     Site_group = factor(if_else(Site_type == "0", site_levels[1], site_levels[2]),
@@ -180,27 +195,32 @@ overview_x <- c(unname(cz_box["xmin"]) - pad_national,
 overview_y <- c(unname(cz_box["ymin"]) - pad_national,
                 unname(cz_box["ymax"]) + pad_national)
 
+# Keep the Hodonín marker at its surveyed location. Offset only its label
+# in panel A, using EPSG:5514 metres and a short leader line.
+hodonin_marker <- city_markers[as.character(city_markers$City) == "Hodonín", ]
+stopifnot(nrow(hodonin_marker) == 1L)
+city_markers$overview_label <- ifelse(as.character(city_markers$City) == "Hodonín",
+                                      "", as.character(city_markers$City))
 overview <- ggplot() +
   geom_sf(data = central_europe, fill = "#E7E7E2", colour = "#B7B7B0",
           linewidth = 0.3) +
   geom_sf(data = cz, fill = "#FFFFFF", colour = "#454545", linewidth = 0.5) +
   geom_point(data = city_markers, aes(x, y), size = 2.5, colour = "#252525") +
   ggrepel::geom_text_repel(
-    data = city_markers,
-    aes(x, y, label = City),
-    size = 3.5,
-    seed = 25,
-    max.overlaps = Inf,
-    colour = "#202020",
-    box.padding = 0.30,
-    point.padding = 0.25,
-    min.segment.length = 0,
-    segment.colour = "#777777",
-    segment.size = 0.3,
-    nudge_y = ifelse(city_markers$City == "Hodonín", 25000, 0)
+    data = city_markers, aes(x, y, label = overview_label), size = 3.5,
+    seed = 25, max.overlaps = Inf, colour = "#202020",
+    box.padding = 0.30, point.padding = 0.25,
+    min.segment.length = 0, segment.colour = "#777777",
+    segment.size = 0.3
   ) +
+  geom_segment(data = hodonin_marker,
+               aes(x = x + 2500, y = y + 5000, xend = x + 8500, yend = y + 17000),
+               colour = "#777777", linewidth = 0.3, inherit.aes = FALSE) +
+  geom_text(data = hodonin_marker,
+            aes(x = x + 14000, y = y + 28000, label = City),
+            colour = "#202020", size = 3.5, inherit.aes = FALSE) +
   ggspatial::annotation_scale(location = "bl", unit_category = "metric",
-                             width_hint = 0.20, text_cex = 0.75) +
+                              width_hint = 0.20, text_cex = 0.75) +
   ggspatial::annotation_north_arrow(
     location = "tr", which_north = "true",
     height = grid::unit(0.65, "cm"), width = grid::unit(0.65, "cm"),
@@ -215,7 +235,7 @@ overview <- ggplot() +
 
 # Fetch road vectors for each local map once and cache them.
 # No map tile service, login or API key is required.
-# If Overpass is unavailable, the map still shows the sites and scale.
+# Require all road layers by default before exporting the figure.
 # Roads are contextual and are not an environmental predictor.
 
 get_roads <- function(city, xlim, ylim) {
@@ -227,6 +247,8 @@ get_roads <- function(city, xlim, ylim) {
   key <- paste(format(round(bbox, 5), scientific = FALSE), collapse = "_")
   city_key <- match(city, city_order)
   cache_file <- file.path(cache_dir, paste0("city_", city_key, "_", key, ".rds"))
+  bundled <- file.path("osm_cache", basename(cache_file))
+  if (file.exists(bundled)) cache_file <- bundled
   if (file.exists(cache_file)) {
     cached <- tryCatch(readRDS(cache_file), error = function(e) NULL)
     if (inherits(cached, "sf") && nrow(cached) > 0L) {
@@ -234,44 +256,75 @@ get_roads <- function(city, xlim, ylim) {
       return(cached)
     }
   }
-  # Try the alternative server first; retry on the second server
-  # if the first fails or returns no road lines. Cache only success.
-  last_error <- "No road lines returned"
-  for (url in overpass_urls) {
-    Sys.sleep(osm_wait_seconds)
-    message("Downloading road context for ", city, " from ", url, " ...")
-    roads <- tryCatch({
-      current_url <- sub("/$", "", osmdata::get_overpass_url())
-      if (!identical(current_url, sub("/$", "", url))) {
-        osmdata::set_overpass_url(url)
-      }
-      query <- osmdata::opq(bbox = bbox, timeout = 90) |>
-        osmdata::add_osm_feature(
-          key = "highway",
-          value = "^(motorway|trunk|primary|secondary|tertiary|residential|unclassified)$",
-          value_exact = FALSE
-        )
-      result <- osmdata::osmdata_sf(query, quiet = FALSE)$osm_lines
-      if (is.null(result) || nrow(result) == 0L) {
-        stop("The server returned no road lines.")
-      }
-      result <- st_transform(result, map_crs)
-      result <- result[, intersect(c("highway", "geometry"), names(result)), drop = FALSE]
-      result
-    }, error = function(e) {
-      last_error <<- conditionMessage(e)
-      message("  Failed: ", last_error)
-      NULL
-    })
-    if (!is.null(roads) && nrow(roads) > 0L) {
-      saveRDS(roads, cache_file)
-      message("  Success: ", nrow(roads), " road features cached for ", city)
-      return(roads)
+  # Request full way geometry directly. A failed response is never cached.
+  fetch_ways <- function(bounds, label) {
+    coords <- paste(formatC(bounds[c(2, 1, 4, 3)], format = "f",
+                            digits = 8, decimal.mark = "."), collapse = ",")
+    query <- paste0('[out:json][timeout:90];way["highway"~"',
+                    '^(motorway|trunk|primary|secondary|tertiary|residential|unclassified)$',
+                    '"](', coords, ');out geom;')
+    for (url in overpass_urls) {
+      Sys.sleep(osm_wait_seconds)
+      message(city, " / ", label, " / ", url)
+      ways <- tryCatch({
+        response <- httr2::request(url) |>
+          httr2::req_user_agent("MAGDES-study-area-maps/1.1") |>
+          httr2::req_body_form(data = query) |>
+          httr2::req_timeout(120) |>
+          httr2::req_perform()
+        doc <- httr2::resp_body_json(response, simplifyVector = FALSE)
+        if (!is.null(doc$remark)) stop(doc$remark)
+        if (!is.list(doc$elements) || is.null(doc$elements)) stop("Invalid OSM response")
+        lapply(doc$elements, function(way) {
+          if (is.null(way$id) || length(way$geometry) < 2L) stop("Incomplete road geometry")
+          xy <- t(vapply(way$geometry, function(pt) c(pt$lon, pt$lat), numeric(2)))
+          if (any(!is.finite(xy))) stop("Invalid coordinates")
+          list(id = as.character(way$id), highway = way$tags$highway, xy = xy)
+        })
+      }, error = function(e) {
+        message("  Failed: ", conditionMessage(e))
+        NULL
+      })
+      if (!is.null(ways)) return(ways)
     }
+    NULL
   }
-  warning("OSM unavailable for ", city, " after both servers: ", last_error,
-          immediate. = TRUE)
-  NULL
+  
+  parts <- paste0(cache_file, ".part", 1:4, ".rds")
+  ways <- if (!any(file.exists(parts))) fetch_ways(bbox, "whole city") else NULL
+  if (!length(ways)) {
+    message("Trying four smaller areas for ", city)
+    xs <- seq(bbox[1], bbox[3], length.out = 3)
+    ys <- seq(bbox[2], bbox[4], length.out = 3)
+    chunks <- vector("list", 4)
+    for (i in 1:4) {
+      if (file.exists(parts[i])) {
+        chunks[i] <- list(tryCatch(readRDS(parts[i]), error = function(e) NULL))
+      }
+      if (is.null(chunks[[i]])) {
+        x <- 1 + (i - 1) %% 2
+        y <- 1 + (i - 1) %/% 2
+        part <- fetch_ways(c(xs[x], ys[y], xs[x+1], ys[y+1]), paste("part", i))
+        if (is.null(part)) {
+          warning("Road data incomplete for ", city, " (part ", i, ").")
+          return(NULL)
+        }
+        saveRDS(part, parts[i])
+        chunks[[i]] <- part
+      }
+    }
+    ways <- do.call(c, chunks)
+  }
+  if (!length(ways)) return(NULL)
+  # Full ways crossing multiple quadrants must be drawn only once.
+  ways <- ways[!duplicated(vapply(ways, function(w) w$id, character(1)))]
+  lines <- lapply(ways, function(w) sf::st_linestring(w$xy))
+  roads <- sf::st_sf(highway = vapply(ways, function(w) w$highway, character(1)),
+                     geometry = sf::st_sfc(lines, crs = 4326)) |>
+    sf::st_transform(map_crs)
+  saveRDS(roads, cache_file)
+  message("Cached ", nrow(roads), " roads for ", city)
+  roads
 }
 
 # ---- 7. Make one detailed panel per city -------------------------
@@ -281,7 +334,7 @@ osm_downloaded <- new.env(parent = emptyenv())
 city_panel <- function(city) {
   city_sites <- sites_sf[as.character(sites_sf$City) == city, ]
   bb <- st_bbox(city_sites)
-
+  
   # Local extent: adaptive padding and a minimum 2.5 km dimension.
   # Each panel has its own scale, so include a scale bar in each.
   dx <- unname(bb["xmax"] - bb["xmin"])
@@ -292,7 +345,7 @@ city_panel <- function(city) {
   half <- max(1250, max(dx, dy) / 2 + pad)
   xlim <- c(cx - half, cx + half)
   ylim <- c(cy - half, cy + half)
-
+  
   roads <- get_roads(city, xlim, ylim)
   assign(city, !is.null(roads) && nrow(roads) > 0L, envir = osm_downloaded)
   p <- ggplot()
@@ -300,35 +353,63 @@ city_panel <- function(city) {
     p <- p + geom_sf(data = roads, colour = "#C4C9C8", linewidth = 0.23,
                      inherit.aes = FALSE, show.legend = FALSE)
   }
-
+  
   p <- p +
     geom_sf(data = city_sites, aes(shape = Site_group, fill = Site_group),
-            colour = "#252525", size = 3.2, stroke = 0.45) +
+            colour = "#252525", size = 2.65, stroke = 0.4) +
     scale_shape_manual(values = site_shapes, drop = FALSE) +
     scale_fill_manual(values = site_colors, drop = FALSE) +
     ggspatial::annotation_scale(location = "bl", unit_category = "metric",
-                               width_hint = 0.28, text_cex = 0.66,
-                               height = grid::unit(0.10, "cm")) +
+                                width_hint = 0.28, text_cex = 0.66,
+                                height = grid::unit(0.10, "cm")) +
     ggspatial::annotation_north_arrow(
       location = "tr", which_north = "true",
-      height = grid::unit(0.45, "cm"), width = grid::unit(0.45, "cm"),
+      pad_x = grid::unit(0.10, "cm"), pad_y = grid::unit(0.10, "cm"),
+      height = grid::unit(0.38, "cm"), width = grid::unit(0.38, "cm"),
       style = ggspatial::north_arrow_minimal()
     ) +
     coord_sf(crs = map_crs, xlim = xlim, ylim = ylim, datum = NA,
              expand = FALSE) +
     labs(title = city) +
     map_theme
-
-  if (show_site_names) {
+  
+  if (show_site_ids) {
     xy_local <- st_coordinates(city_sites)
     labels <- st_drop_geometry(city_sites) |>
       mutate(x = xy_local[, 1], y = xy_local[, 2])
+    # Fixed offsets as fractions of local panel width. Retain all original
+    # marker positions as obstacles for the remaining automatic labels.
+    offsets <- data.frame(
+      Site_ID = c("P5", "ČB2", "Ž4"),
+      dx = c(0, 0.075, 0.015),
+      dy = c(0.085, -0.075, 0.090)
+    )
+    idx <- match(labels$Site_ID, offsets$Site_ID)
+    labels$auto_id <- ifelse(is.na(idx), as.character(labels$Site_ID), "")
     p <- p + ggrepel::geom_text_repel(
-      data = labels, aes(x, y, label = Site_name),
-      inherit.aes = FALSE, size = 2.4, seed = 25, max.overlaps = Inf,
-      box.padding = 0.25, point.padding = 0.25,
+      data = labels, aes(x, y, label = auto_id),
+      inherit.aes = FALSE, size = 2.5, fontface = "bold", colour = "#17282B",
+      bg.color = "white", bg.r = 0.10, point.size = 3, seed = 25,
+      max.overlaps = Inf, box.padding = 0.25, point.padding = 0.25,
       min.segment.length = 0, segment.colour = "#7B7B7B"
     )
+    fixed <- labels[!is.na(idx), , drop = FALSE]
+    if (nrow(fixed)) {
+      j <- idx[!is.na(idx)]
+      dx <- offsets$dx[j] * diff(xlim)
+      dy <- offsets$dy[j] * diff(ylim)
+      fixed$tx <- fixed$x + dx
+      fixed$ty <- fixed$y + dy
+      fixed$x0 <- fixed$x + 0.30 * dx
+      fixed$y0 <- fixed$y + 0.30 * dy
+      p <- p +
+        geom_segment(data = fixed, aes(x = x0, y = y0, xend = tx, yend = ty),
+                     colour = "#7B7B7B", linewidth = 0.22, inherit.aes = FALSE) +
+        geom_label(data = fixed, aes(x = tx, y = ty, label = Site_ID),
+                   inherit.aes = FALSE, size = 2.5, fontface = "bold",
+                   colour = "#17282B", fill = "white", label.size = 0,
+                   label.padding = grid::unit(0.22, "mm"), show.legend = FALSE)
+    }
   }
   p
 }
@@ -337,6 +418,14 @@ panels <- setNames(lapply(city_order, city_panel), city_order)
 if (use_osm) {
   road_ok <- vapply(city_order, function(city) get(city, envir = osm_downloaded),
                     logical(1))
+  if (require_all_osm && any(!road_ok)) {
+    missing_cities <- city_order[!road_ok]
+    message("Retrying in 60 seconds: ", paste(missing_cities, collapse = ", "))
+    Sys.sleep(60)
+    panels[missing_cities] <- lapply(missing_cities, city_panel)
+    road_ok <- vapply(city_order, function(city) get(city, envir = osm_downloaded),
+                      logical(1))
+  }
   print(data.frame(City = city_order, Roads_available = road_ok))
   if (require_all_osm && any(!road_ok)) {
     stop("Some road backgrounds are missing: ",
@@ -412,9 +501,8 @@ message("Maps saved to: ", output_dir)
 # Suggested caption:
 # Geographical distribution of study cities and sampling sites across
 # the Czech Republic (A, national overview; B–G, individual cities).
-# Circles indicate informal green spaces and squares indicate formally
-# managed reference parks. All 36 surveyed sites are shown, including
+# Circles indicate overlooked green spaces and squares indicate 
+# managed parks. All 36 surveyed sites are shown, including
 # Vitkovice Steel, which was excluded from the primary statistical
 # analyses. City panels have individual spatial scales. National
 # markers denote the centres of surveyed sites in each city.
-

@@ -14,7 +14,7 @@ if (is.na(photo_dir) || !dir.exists(photo_dir)) {
 # photo_dir <- "C:/Users/YourName/Documents/MAGDES/photos"
 
 files <- c(
-  A = "OSTRAVA VÍTKOVICE.jpg",
+  A = "HODONÍN NÁDRAŽÍ.jpg",
   B = "ČB KASÁRNY.jpg",
   C = "BRNO ČD.jpg",
   D = "BRNO ČERVENÝ MLÝN.jpg",

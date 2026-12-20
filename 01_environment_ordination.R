@@ -441,7 +441,7 @@ p_sites <- ggplot(scores, aes(EnvPC1, EnvPC2)) +
                "City centroid" = 4),
     breaks = c("Overlooked_greenery", "Managed_park", "City centroid"),
     name = "Point type",
-    labels = c("Overlooked greenery", "Managed park", "City centroid")
+    labels = c("Overlooked green space", "Managed park", "City centroid")
   ) +
   coord_equal() +
   labs(x = sprintf("EnvPC1 (%.1f%% inertia)", explained[1]),

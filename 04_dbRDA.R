@@ -71,7 +71,7 @@ plot_color_scale <- function() {
 plot_shape_scale <- function() {
   ggplot2::scale_shape_manual(
     values = site_shapes, breaks = names(site_shapes),
-    name = "Point type", labels = c("Overlooked greenery", "Managed park", "City centroid"),
+    name = "Point type", labels = c("Overlooked green space", "Managed park", "City centroid"),
     drop = TRUE
   )
 }

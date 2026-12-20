@@ -57,7 +57,9 @@ plot_color_scale <- function() {
       values = c(Overlooked_greenery = "#1B9E77",
                  Managed_park = "#D95F02", Unclassified = "#777777"),
       name = "Site type", drop = TRUE,
-      labels = function(x) gsub("_", " ", x))
+      labels = c(Overlooked_greenery = "Overlooked green space",
+                 Managed_park = "Managed park",
+                 Unclassified = "Unclassified"))
   } else {
     NULL
   }
