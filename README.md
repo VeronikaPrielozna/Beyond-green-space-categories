@@ -19,7 +19,7 @@ The dataset includes environmental characteristics and biological records of vas
 
 ## Repository contents
 
-The repository contains 13 R scripts covering the primary statistical analyses, supplementary sensitivity analyses and preparation of manuscript figures.
+The repository contains 12 R scripts covering the primary statistical analyses, supplementary sensitivity analyses and preparation of manuscript figures.
 
 | Script | Description |
 |--------|-------------|
@@ -35,7 +35,6 @@ The repository contains 13 R scripts covering the primary statistical analyses, 
 | `08_S4_Vitkovice_reanalysis.R` | Sensitivity to the inclusion of Vítkovice Steel and the industrial context variable |
 | `09_FAMD_scree_plot.R` | FAMD scree plot and explained inertia |
 | `10_study_area_maps.R` | Geographical distribution of study cities and sampling sites (Figure 1) |
-| `11_site_photographs.R` | Assembly of representative field photographs into a multi-panel figure (Figure 2) |
 
 The `osm_cache/` directory contains cached OpenStreetMap road network data for the six study cities, enabling the reproduction of Figure 1 without repeated downloads of road data.
 Road network data © OpenStreetMap contributors, available under the Open Database License (ODbL).
@@ -53,7 +52,6 @@ The statistical analyses were performed in R version 4.5.2.
 The primary analyses are based on 35 study sites. The complete dataset of 36 sites is used for the sensitivity analyses examining the influence of Vítkovice Steel.
 
 The map generation script uses the cached OpenStreetMap road network data provided in the `osm_cache/` directory. The working directory should be set to the repository root to ensure that the cached files are detected.
-The photograph preparation script requires the original site photographs.
 
 ## Software environment
 
